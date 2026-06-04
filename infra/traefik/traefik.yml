@@ -1,0 +1,16 @@
+providers:
+  docker:
+    swarmMode: true
+    exposedByDefault: false
+  swarm:
+    endpoint: unix:///var/run/docker.sock
+    exposedByDefault: false
+    network: traefik-public
+
+entryPoints:
+  web:
+    address: ":80"
+
+api:
+  dashboard: true
+  insecure: true
