@@ -46,6 +46,7 @@ export const deploymentService = {
       serviceName,
       imageName,
       status: "READY",
+      createdAt: new Date(),
     });
 
     return { id, subdomain };

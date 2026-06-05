@@ -1,33 +1,53 @@
 import { FormEvent, useState } from "react";
+import { trpc } from "@/utils/trpc";
 
-type Deployment = {
-  id: string;
-  name: string;
-  repoUrl: string;
-  dockerfilePath: string;
-  port: number;
-};
+function deploymentName(subdomain: string) {
+  return subdomain.split(".")[0] ?? subdomain;
+}
 
-const INITIAL_DEPLOYMENTS: Deployment[] = [
-  {
-    id: "deployment-1",
-    name: "deployment-1",
-    repoUrl: "https://github.com/example/app-one",
-    dockerfilePath: "Dockerfile",
-    port: 3000,
-  },
-  {
-    id: "deployment-2",
-    name: "deployment-2",
-    repoUrl: "https://github.com/example/app-two",
-    dockerfilePath: "./docker/Dockerfile",
-    port: 8080,
-  },
-];
+function deploymentUrl(subdomain: string) {
+  return `http://${subdomain}`;
+}
+
+function formatCreatedDate(value: Date | string | number) {
+  const date = value instanceof Date ? value : new Date(value);
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const label = status === "READY" ? "Ready" : status;
+
+  return (
+    <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20 ring-inset">
+      {label}
+    </span>
+  );
+}
 
 export default function Home() {
-  const [deployments, setDeployments] =
-    useState<Deployment[]>(INITIAL_DEPLOYMENTS);
+  const utils = trpc.useUtils();
+  const { data: deployments, isLoading } = trpc.deployment.list.useQuery();
+
+  const createDeployment = trpc.deployment.create.useMutation({
+    onSuccess: () => {
+      void utils.deployment.list.invalidate();
+    },
+  });
+
+  const redeployDeployment = trpc.deployment.redeploy.useMutation({
+    onSuccess: () => {
+      void utils.deployment.list.invalidate();
+    },
+  });
+
+  const deleteDeployment = trpc.deployment.delete.useMutation({
+    onSuccess: () => {
+      void utils.deployment.list.invalidate();
+    },
+  });
 
   const [repoUrl, setRepoUrl] = useState("");
   const [dockerfilePath, setDockerfilePath] = useState("Dockerfile");
@@ -36,28 +56,21 @@ export default function Home() {
   const handleDeploy = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const nextIndex = deployments.length + 1;
-    const name = `deployment-${nextIndex}`;
-
-    setDeployments((current) => [
-      ...current,
-      {
-        id: name,
-        name,
-        repoUrl,
-        dockerfilePath,
-        port: Number(port),
-      },
-    ]);
-
-    setRepoUrl("");
-    setDockerfilePath("Dockerfile");
-    setPort("3000");
+    createDeployment.mutate({
+      repoUrl,
+      dockerfilePath,
+      port: Number(port),
+    });
   };
+
+  const isBusy =
+    createDeployment.isPending ||
+    redeployDeployment.isPending ||
+    deleteDeployment.isPending;
 
   return (
     <div className="min-h-screen bg-zinc-50 px-6 py-10 font-sans text-zinc-900">
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-10">
+      <main className="mx-auto flex w-full max-w-5xl flex-col gap-10">
         <header>
           <h1 className="text-3xl font-semibold tracking-tight">
             mini-dokploy
@@ -77,6 +90,7 @@ export default function Home() {
                 value={repoUrl}
                 onChange={(event) => setRepoUrl(event.target.value)}
                 placeholder="https://github.com/user/repo"
+                disabled={isBusy}
               />
             </label>
 
@@ -87,6 +101,7 @@ export default function Home() {
                 required
                 value={dockerfilePath}
                 onChange={(event) => setDockerfilePath(event.target.value)}
+                disabled={isBusy}
               />
             </label>
 
@@ -99,34 +114,108 @@ export default function Home() {
                 required
                 value={port}
                 onChange={(event) => setPort(event.target.value)}
+                disabled={isBusy}
               />
             </label>
 
             <div>
               <button
-                className="rounded-lg bg-zinc-900 px-4 py-2 text-white"
+                className="rounded-lg bg-zinc-900 px-4 py-2 text-white disabled:opacity-50"
                 type="submit"
+                disabled={isBusy}
               >
-                Deploy
+                {createDeployment.isPending ? "Deploying..." : "Deploy"}
               </button>
             </div>
           </form>
+
+          {createDeployment.error && (
+            <p className="mt-3 text-sm text-red-600">
+              {createDeployment.error.message}
+            </p>
+          )}
         </section>
 
         <section className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-medium">Deployments</h2>
 
-          <ul className="mt-4 divide-y divide-zinc-200">
-            {deployments.map((deployment) => (
-              <li key={deployment.id} className="py-4">
-                <p className="font-medium">{deployment.name}</p>
-                <p className="mt-1 text-sm text-zinc-600">{deployment.repoUrl}</p>
-                <p className="text-sm text-zinc-500">
-                  {deployment.dockerfilePath} · port {deployment.port}
-                </p>
-              </li>
-            ))}
-          </ul>
+          {isLoading ? (
+            <p className="mt-4 text-zinc-600">Loading...</p>
+          ) : deployments?.length ? (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-200 text-zinc-600">
+                    <th className="py-3 pr-4 font-medium">Name</th>
+                    <th className="py-3 pr-4 font-medium">Status</th>
+                    <th className="py-3 pr-4 font-medium">URL</th>
+                    <th className="py-3 font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deployments.map((deployment) => {
+                    const url = deploymentUrl(deployment.subdomain);
+
+                    return (
+                      <tr
+                        key={deployment.id}
+                        className="border-b border-zinc-100 last:border-0"
+                      >
+                        <td className="py-4 pr-4 align-top">
+                          <p className="font-medium text-zinc-900">
+                            {deploymentName(deployment.subdomain)}
+                          </p>
+                          <p className="mt-1 text-xs text-zinc-500">
+                            {formatCreatedDate(deployment.createdAt)}
+                          </p>
+                        </td>
+                        <td className="py-4 pr-4 align-top">
+                          <StatusBadge status={deployment.status} />
+                        </td>
+                        <td className="py-4 pr-4 align-top">
+                          <a
+                            className="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Open
+                          </a>
+                          <p className="mt-1 max-w-[220px] truncate text-xs text-zinc-500">
+                            {url}
+                          </p>
+                        </td>
+                        <td className="py-4 align-top">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm disabled:opacity-50"
+                              disabled={isBusy}
+                              onClick={() =>
+                                redeployDeployment.mutate({ id: deployment.id })
+                              }
+                            >
+                              Redeploy
+                            </button>
+                            <button
+                              className="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-700 disabled:opacity-50"
+                              disabled={isBusy}
+                              onClick={() =>
+                                deleteDeployment.mutate({ id: deployment.id })
+                              }
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="mt-4 text-zinc-600">No deployments yet.</p>
+          )}
         </section>
       </main>
     </div>
