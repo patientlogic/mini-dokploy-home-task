@@ -1,40 +1,166 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/pages/api-reference/create-next-app).
+# mini-dokploy
 
-## Getting Started
+A minimal self-hosted deployment platform. Point it at a Git repo, and it clones the code, builds a Docker image, and deploys the app to Docker Swarm behind Traefik with a public URL.
 
-First, run the development server:
+## Architecture
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Browser
+   │
+   ▼
+Next.js UI ──► tRPC API ──► Deployment Service
+                               │
+                    ┌──────────┼──────────┐
+                    ▼          ▼          ▼
+               GitService  DockerService  Drizzle / SQLite
+                    │          │
+                    ▼          ▼
+              workspace/   Docker Engine
+                           (clone → build → swarm create)
+                                │
+                                ▼
+                           Traefik (port 80)
+                                │
+                                ▼
+                    app-xxxxxx.127.0.0.1.sslip.io
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Stack
 
-You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.
+| Layer | Technology |
+|-------|------------|
+| Frontend | **Next.js** (Pages Router) |
+| API | **tRPC** + Zod |
+| Database | **Drizzle ORM** + **SQLite** |
+| Orchestration | **Docker Swarm** |
+| Reverse proxy | **Traefik v3** (Swarm provider) |
+| Git | simple-git |
+| Shell | execa (`docker`, `git`) |
 
-[API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) can be accessed on [http://localhost:3000/api/hello](http://localhost:3000/api/hello). This endpoint can be edited in `pages/api/hello.ts`.
+### Deployment flow
 
-The `pages/api` directory is mapped to `/api/*`. Files in this directory are treated as [API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) instead of React pages.
+1. **Clone** — repo is cloned into `data/workspace/{deployment-id}`
+2. **Build** — `docker build -t mini-dokploy/{slug} ...`
+3. **Deploy** — `docker service create` on `traefik-public` with Traefik labels
+4. **Save** — row inserted into SQLite with status `READY` and subdomain `app-{id}.127.0.0.1.sslip.io`
 
-This project uses [`next/font`](https://nextjs.org/docs/pages/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Redeploy removes the swarm service, then repeats clone → build → create with the **same subdomain and service name**. Delete runs `docker service rm` and removes the DB row.
 
-## Learn More
+### Project layout
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+  pages/              Next.js UI + /api/trpc
+  server/
+    api/                tRPC routers (thin handlers)
+    services/           deployment, docker, git
+    db/                 Drizzle schema + migrations
+    lib/                subdomain helper, paths
+infra/traefik/          Traefik static config (reference)
+drizzle/                SQL migrations
+scripts/                integration test scripts
+Dockerfile              production image (standalone Next.js)
+docker-compose.yml      Traefik + mini-dokploy
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn-pages-router) - an interactive Next.js tutorial.
+Business logic lives in `src/server/services/`. tRPC handlers validate input and delegate — they do not call Docker or Git directly.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Prerequisites
 
-## Deploy on Vercel
+- Node.js 22+
+- Docker Desktop (or Docker Engine) with **Swarm** enabled
+- Git
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Quick start (local dev)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/pages/building-your-application/deploying) for more details.
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Initialize Swarm (once)
+docker swarm init
+
+# 3. Create overlay network (once)
+docker network create -d overlay --attachable traefik-public
+
+# 4. Start Traefik
+docker compose up -d traefik
+
+# 5. Run migrations
+npm run migrate
+
+# 6. Start the app
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+## Run with Docker
+
+The app needs access to the Docker socket to create swarm services:
+
+```bash
+docker compose up -d --build
+```
+
+This starts Traefik on port **80** and mini-dokploy on port **3000**. The compose file mounts:
+
+```yaml
+volumes:
+  - /var/run/docker.sock:/var/run/docker.sock
+  - mini-dokploy-data:/app/data
+```
+
+Without the Docker socket mount, the app cannot build images or create swarm services.
+
+## Integration tests
+
+```bash
+npm run test:git-clone       # clone vercel/next.js
+npm run test:docker-build    # build traefik/whoami image
+npm run test:docker-deploy   # deploy via swarm + verify URL
+```
+
+## Tradeoffs
+
+This project prioritizes simplicity and learning over production hardening.
+
+| Decision | Rationale |
+|----------|-----------|
+| **Synchronous deployments** | Create/redeploy block the tRPC request until clone, build, and deploy finish. Simple to reason about; no background worker needed. |
+| **No queue system** | No Redis, Bull, or job table. A long build ties up the HTTP connection and one server process. |
+| **Local image storage only** | Images are tagged `mini-dokploy/{slug}` on the local Docker daemon. No push to Docker Hub, GHCR, or a private registry. |
+| **No rollback support** | Redeploy rebuilds from the latest clone; there is no immutable release history or one-click revert to a previous image digest. |
+| **SQLite** | Zero-config persistence, fine for a single-node demo. Not ideal for multi-instance or high write concurrency. |
+| **sslip.io subdomains** | `app-{id}.127.0.0.1.sslip.io` resolves to localhost — great for local demos, not real DNS. |
+| **Docker socket in container** | Required for the control plane to manage swarm services. Powerful and convenient; treat the container as a trusted admin process. |
+
+## Future work
+
+- **Deployment logs** — stream build output and container logs in the UI
+- **Auth** — protect the dashboard (API keys, OAuth, or basic auth)
+- **Rollback** — keep image history and redeploy a previous digest
+- **Registry support** — push images to GHCR/Docker Hub and pull on worker nodes
+- **Async job queue** — decouple API responses from long-running builds
+- **Multi-node Swarm** — ensure build contexts and images are available on all nodes
+- **Real DNS / TLS** — Let's Encrypt via Traefik instead of sslip.io
+
+## AI usage
+
+Transparency about where AI helped and where it did not.
+
+### Used ChatGPT for
+
+- Architecture brainstorming (control plane vs data plane, service layer shape)
+- Docker Swarm examples (`docker service create`, network setup)
+- Traefik label syntax (v3 Swarm provider migration from `swarmMode`)
+
+### Did not use AI for
+
+- Final implementation (TypeScript services, tRPC routers, UI)
+- Debugging (Traefik v3 provider errors, Windows Docker path issues, execa/tsx compatibility)
+- Schema design (Drizzle `deployments` table, migrations)
+
+## License
+
+Private / educational project.
