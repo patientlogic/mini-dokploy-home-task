@@ -1,5 +1,6 @@
 import { httpBatchLink } from "@trpc/client";
 import { createTRPCNext } from "@trpc/next";
+import superjson from "superjson";
 import type { AppRouter } from "@/server/api/root";
 
 function getBaseUrl() {
@@ -16,6 +17,7 @@ export const trpc = createTRPCNext<AppRouter>({
       links: [
         httpBatchLink({
           url: `${getBaseUrl()}/api/trpc`,
+          transformer: superjson,
           fetch(url, options) {
             return fetch(url, {
               ...options,
@@ -26,5 +28,6 @@ export const trpc = createTRPCNext<AppRouter>({
       ],
     };
   },
+  transformer: superjson,
   ssr: false,
 });

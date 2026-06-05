@@ -30,7 +30,7 @@ async function deployService({ serviceName, imageName, port, subdomain }) {
   const image = imageName.includes(":") ? imageName : `${imageName}:latest`;
 
   if (await serviceExists(serviceName)) {
-    await execa("docker", ["service", "rm", "-f", serviceName]);
+    await execa("docker", ["service", "rm", serviceName]);
   }
 
   await execa("docker", [

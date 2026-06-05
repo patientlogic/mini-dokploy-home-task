@@ -116,7 +116,6 @@ export const dockerService = {
     await runLogged(log, "deploy", "docker", [
       "service",
       "rm",
-      "-f",
       serviceName,
     ]);
   },

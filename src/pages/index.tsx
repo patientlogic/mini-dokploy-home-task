@@ -1,6 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/router";
 import { DeploymentLogPanel } from "@/components/DeploymentLogPanel";
+import {
+  deploymentLogStore,
+  getInitialActiveJobId,
+} from "@/components/deployment-log-store";
 import { authClient } from "@/utils/auth-client";
 import { trpc } from "@/utils/trpc";
 
@@ -21,6 +26,14 @@ function formatCreatedDate(value: Date | string | number) {
 }
 
 function StatusBadge({ status }: { status: string }) {
+  if (status === "DEPLOYING") {
+    return (
+      <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-600/20 ring-inset">
+        Deploying
+      </span>
+    );
+  }
+
   const label = status === "READY" ? "Ready" : status;
 
   return (
@@ -52,36 +65,91 @@ export default function Home() {
   const router = useRouter();
   const { data: session, isPending: isSessionPending } = authClient.useSession();
   const utils = trpc.useUtils();
-  const { data: deployments, isLoading } = trpc.deployment.list.useQuery(undefined, {
-    enabled: !!session?.user,
-  });
-
   const createJob = trpc.deployment.createJob.useMutation();
 
   const createDeployment = trpc.deployment.create.useMutation({
-    onSuccess: () => {
-      void utils.deployment.list.invalidate();
+    onSuccess: async () => {
+      await utils.deployment.list.invalidate();
     },
   });
 
   const redeployDeployment = trpc.deployment.redeploy.useMutation({
-    onSuccess: () => {
-      void utils.deployment.list.invalidate();
+    onSuccess: async () => {
+      await utils.deployment.list.invalidate();
     },
   });
 
   const deleteDeployment = trpc.deployment.delete.useMutation({
-    onSuccess: () => {
-      void utils.deployment.list.invalidate();
+    onSuccess: async () => {
+      await utils.deployment.list.invalidate();
     },
   });
 
+  const isDeploying =
+    createJob.isPending ||
+    createDeployment.isPending ||
+    redeployDeployment.isPending;
+
+  const { data: deployments, isLoading } = trpc.deployment.list.useQuery(
+    undefined,
+    {
+      enabled: !!session?.user,
+      refetchInterval: isDeploying ? 2000 : false,
+    },
+  );
+
   const [repoUrl, setRepoUrl] = useState("");
   const [dockerfilePath, setDockerfilePath] = useState("Dockerfile");
-  const [port, setPort] = useState("3000");
+  const [port, setPort] = useState("80");
   const [customLabels, setCustomLabels] = useState<LabelRow[]>([]);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [activeJobId, setActiveJobIdState] = useState<string | null>(
+    getInitialActiveJobId,
+  );
   const [logTitle, setLogTitle] = useState("Build / deploy logs");
+
+  const setActiveJobId = (jobId: string | null) => {
+    deploymentLogStore.setActiveJobId(jobId);
+    setActiveJobIdState(jobId);
+  };
+
+  const dismissLogPanel = () => {
+    if (activeJobId) {
+      deploymentLogStore.dismiss(activeJobId);
+    }
+    setActiveJobId(null);
+  };
+
+  const showLogs = (jobId: string, title: string) => {
+    if (!deploymentLogStore.restore(jobId)) {
+      return;
+    }
+
+    setLogTitle(title);
+    setActiveJobId(jobId);
+  };
+
+  const showLogsForDeployment = (deploymentId: string, subdomain: string) => {
+    const jobId = deploymentLogStore.getJobForDeployment(deploymentId);
+    if (!jobId) {
+      return;
+    }
+
+    showLogs(jobId, `Logs for ${deploymentName(subdomain)}`);
+  };
+
+  const showLastLogs = () => {
+    const jobId = deploymentLogStore.getLastJobId();
+    if (!jobId) {
+      return;
+    }
+
+    showLogs(jobId, "Last deploy logs");
+  };
+
+  const canShowLastLogs =
+    !activeJobId &&
+    deploymentLogStore.getLastJobId() &&
+    deploymentLogStore.hasLogs(deploymentLogStore.getLastJobId()!);
 
   const addLabelRow = () => {
     setCustomLabels((current) => [...current, { key: "", value: "" }]);
@@ -107,30 +175,40 @@ export default function Home() {
     event.preventDefault();
 
     const { jobId } = await createJob.mutateAsync();
-    setLogTitle("New deployment logs");
-    setActiveJobId(jobId);
+    flushSync(() => {
+      setLogTitle("New deployment logs");
+      setActiveJobId(jobId);
+    });
 
-    createDeployment.mutate({
+    void utils.deployment.list.invalidate();
+
+    const result = await createDeployment.mutateAsync({
       repoUrl,
       dockerfilePath,
       port: Number(port),
       customLabels: customLabels.filter((label) => label.key.trim()),
       jobId,
     });
+
+    deploymentLogStore.linkDeployment(result.id, jobId);
   };
 
   const handleRedeploy = async (id: string) => {
     const { jobId } = await createJob.mutateAsync();
-    setLogTitle("Redeploy logs");
-    setActiveJobId(jobId);
+    flushSync(() => {
+      setLogTitle("Redeploy logs");
+      setActiveJobId(jobId);
+    });
 
-    redeployDeployment.mutate({ id, jobId });
+    deploymentLogStore.linkDeployment(id, jobId);
+
+    void utils.deployment.list.invalidate();
+
+    await redeployDeployment.mutateAsync({ id, jobId });
   };
 
   const isBusy =
-    createJob.isPending ||
-    createDeployment.isPending ||
-    redeployDeployment.isPending ||
+    isDeploying ||
     deleteDeployment.isPending;
 
   useEffect(() => {
@@ -144,12 +222,16 @@ export default function Home() {
     void router.replace("/login");
   };
 
-  if (isSessionPending || !session?.user) {
+  if (isSessionPending && !session?.user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans text-zinc-600">
         Loading...
       </div>
     );
+  }
+
+  if (!session?.user) {
+    return null;
   }
 
   return (
@@ -212,6 +294,10 @@ export default function Home() {
                 onChange={(event) => setPort(event.target.value)}
                 disabled={isBusy}
               />
+              <span className="text-xs text-zinc-500">
+                Container port Traefik forwards to. Defaults to 80; overridden
+                automatically when the Dockerfile has an EXPOSE directive.
+              </span>
             </label>
 
             <div className="flex flex-col gap-2">
@@ -284,11 +370,27 @@ export default function Home() {
         </section>
 
         {activeJobId && (
-          <DeploymentLogPanel jobId={activeJobId} title={logTitle} />
+          <DeploymentLogPanel
+            jobId={activeJobId}
+            title={logTitle}
+            isRunning={isDeploying}
+            onDismiss={dismissLogPanel}
+          />
         )}
 
         <section className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-medium">Deployments</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-medium">Deployments</h2>
+            {canShowLastLogs && (
+              <button
+                className="text-sm text-blue-600 hover:text-blue-700 hover:underline"
+                type="button"
+                onClick={showLastLogs}
+              >
+                Show last deploy logs
+              </button>
+            )}
+          </div>
 
           {isLoading ? (
             <p className="mt-4 text-zinc-600">Loading...</p>
@@ -309,6 +411,12 @@ export default function Home() {
                     const customLabelCount = parseLabelCount(
                       deployment.customLabels,
                     );
+                    const deploymentJobId = deploymentLogStore.getJobForDeployment(
+                      deployment.id,
+                    );
+                    const canViewLogs =
+                      deploymentJobId &&
+                      deploymentLogStore.hasLogs(deploymentJobId);
 
                     return (
                       <tr
@@ -347,6 +455,20 @@ export default function Home() {
                         </td>
                         <td className="py-4 align-top">
                           <div className="flex flex-wrap gap-2">
+                            {canViewLogs && (
+                              <button
+                                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm disabled:opacity-50"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  showLogsForDeployment(
+                                    deployment.id,
+                                    deployment.subdomain,
+                                  )
+                                }
+                              >
+                                Logs
+                              </button>
+                            )}
                             <button
                               className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm disabled:opacity-50"
                               disabled={isBusy}

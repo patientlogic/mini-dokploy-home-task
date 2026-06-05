@@ -5,6 +5,15 @@ import { DATA_DIR, DB_PATH } from "@/server/lib/paths";
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const sqlite = new Database(DB_PATH);
+declare global {
+  var __miniDokployDb: ReturnType<typeof drizzle> | undefined;
+}
 
-export const db = drizzle(sqlite);
+function createDb() {
+  const sqlite = new Database(DB_PATH);
+  sqlite.pragma("foreign_keys = ON");
+  return drizzle(sqlite);
+}
+
+export const db = globalThis.__miniDokployDb ?? createDb();
+globalThis.__miniDokployDb = db;

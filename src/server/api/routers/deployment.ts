@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { deploymentService } from "@/server/services/deployment.service";
 import { protectedProcedure, router } from "../trpc";
 
@@ -21,13 +22,31 @@ export const deploymentRouter = router({
   }),
 
   list: protectedProcedure.query(({ ctx }) => {
-    return deploymentService.list(ctx.user.id);
+    const userId = ctx.session.user.id;
+
+    if (!userId) {
+      throw new TRPCError({
+        code: "UNAUTHORIZED",
+        message: "Missing user id in session",
+      });
+    }
+
+    return deploymentService.list(userId);
   }),
 
   create: protectedProcedure
     .input(createDeploymentInput)
     .mutation(({ ctx, input }) => {
-      return deploymentService.create(ctx.user.id, {
+      const userId = ctx.session.user.id;
+
+      if (!userId) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Missing user id in session",
+        });
+      }
+
+      return deploymentService.create(userId, {
         repoUrl: input.repoUrl,
         dockerfilePath: input.dockerfilePath,
         port: input.port,
@@ -39,12 +58,30 @@ export const deploymentRouter = router({
   redeploy: protectedProcedure
     .input(z.object({ id: z.string(), jobId: z.string().min(1).optional() }))
     .mutation(({ ctx, input }) => {
-      return deploymentService.redeploy(ctx.user.id, input.id, input.jobId);
+      const userId = ctx.session.user.id;
+
+      if (!userId) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Missing user id in session",
+        });
+      }
+
+      return deploymentService.redeploy(userId, input.id, input.jobId);
     }),
 
   delete: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(({ ctx, input }) => {
-      return deploymentService.delete(ctx.user.id, input.id);
+      const userId = ctx.session.user.id;
+
+      if (!userId) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Missing user id in session",
+        });
+      }
+
+      return deploymentService.delete(userId, input.id);
     }),
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { LogLine } from "@/server/logs/log-hub";
+import { deploymentLogStore } from "@/components/deployment-log-store";
 
 function getLogsWebSocketUrl(jobId: string) {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -7,28 +8,39 @@ function getLogsWebSocketUrl(jobId: string) {
 }
 
 export function useDeploymentLogs(jobId: string | null) {
-  const [lines, setLines] = useState<LogLine[]>([]);
+  const [lines, setLines] = useState<LogLine[]>(() =>
+    jobId ? deploymentLogStore.getLines(jobId) : [],
+  );
   const [isConnected, setIsConnected] = useState(false);
+  const [connectionError, setConnectionError] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     if (!jobId) {
       setIsConnected(false);
+      setConnectionError(false);
       return;
     }
 
-    setLines([]);
+    setLines(deploymentLogStore.getLines(jobId));
+    setConnectionError(false);
 
     const socket = new WebSocket(getLogsWebSocketUrl(jobId));
     socketRef.current = socket;
 
     socket.onopen = () => {
       setIsConnected(true);
+      setConnectionError(false);
     };
 
     socket.onmessage = (event) => {
       const line = JSON.parse(event.data as string) as LogLine;
-      setLines((current) => [...current, line]);
+      deploymentLogStore.appendLine(jobId, line);
+      setLines(deploymentLogStore.getLines(jobId));
+    };
+
+    socket.onerror = () => {
+      setConnectionError(true);
     };
 
     socket.onclose = () => {
@@ -41,19 +53,23 @@ export function useDeploymentLogs(jobId: string | null) {
     };
   }, [jobId]);
 
-  return { lines, isConnected };
+  return { lines, isConnected, connectionError };
 }
 
 type DeploymentLogPanelProps = {
-  jobId: string | null;
+  jobId: string;
   title?: string;
+  isRunning?: boolean;
+  onDismiss?: () => void;
 };
 
 export function DeploymentLogPanel({
   jobId,
   title = "Build / deploy logs",
+  isRunning = false,
+  onDismiss,
 }: DeploymentLogPanelProps) {
-  const { lines, isConnected } = useDeploymentLogs(jobId);
+  const { lines, isConnected, connectionError } = useDeploymentLogs(jobId);
   const containerRef = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
@@ -62,17 +78,32 @@ export function DeploymentLogPanel({
     }
   }, [lines]);
 
-  if (!jobId) {
-    return null;
-  }
+  const statusLabel = connectionError
+    ? "Connection failed (logs kept below)"
+    : isRunning
+      ? isConnected
+        ? "Live"
+        : "Connecting..."
+      : isConnected
+        ? "Live"
+        : "Complete";
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-zinc-950 p-4 text-zinc-100 shadow-sm">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">{title}</h3>
-        <span className="text-xs text-zinc-400">
-          {isConnected ? "Live" : "Connecting..."}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-zinc-400">{statusLabel}</span>
+          {onDismiss && (
+            <button
+              className="text-xs text-zinc-400 hover:text-zinc-200"
+              type="button"
+              onClick={onDismiss}
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
       </div>
 
       <pre

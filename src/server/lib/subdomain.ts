@@ -1,7 +1,12 @@
-import { nanoid } from "nanoid";
+import { customAlphabet } from "nanoid";
+
+const deploymentId = customAlphabet(
+  "0123456789abcdefghijklmnopqrstuvwxyz",
+  6,
+);
 
 export function generateSubdomain(): string {
-  return `app-${nanoid(6)}.127.0.0.1.sslip.io`;
+  return `app-${deploymentId()}.127.0.0.1.sslip.io`;
 }
 
 export function subdomainSlug(subdomain: string): string {

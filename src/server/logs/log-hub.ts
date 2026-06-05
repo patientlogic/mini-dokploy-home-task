@@ -57,7 +57,20 @@ class LogHub {
   }
 }
 
-export const logHub = new LogHub();
+declare global {
+  // Shared between custom server.ts and Next.js API bundles in dev.
+  var __miniDokployLogHub: LogHub | undefined;
+}
+
+function getLogHub(): LogHub {
+  if (!globalThis.__miniDokployLogHub) {
+    globalThis.__miniDokployLogHub = new LogHub();
+  }
+
+  return globalThis.__miniDokployLogHub;
+}
+
+export const logHub = getLogHub();
 
 export type JobLogger = {
   info: (message: string, phase?: string) => void;
