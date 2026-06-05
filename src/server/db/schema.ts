@@ -17,5 +17,7 @@ export const deployments = sqliteTable("deployments", {
 
   status: text("status").notNull(),
 
+  customLabels: text("custom_labels"),
+
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });

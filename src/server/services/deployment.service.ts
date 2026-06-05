@@ -2,6 +2,12 @@ import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db/db";
 import { deployments } from "@/server/db/schema";
+import {
+  normalizeCustomLabels,
+  parseStoredLabels,
+  serializeLabels,
+  type DockerLabel,
+} from "@/server/lib/docker-labels";
 import { generateSubdomain, subdomainSlug } from "@/server/lib/subdomain";
 import { dockerService } from "./docker.service";
 import { gitService } from "./git.service";
@@ -10,6 +16,7 @@ export type CreateDeploymentInput = {
   repoUrl: string;
   dockerfilePath: string;
   port: number;
+  customLabels?: DockerLabel[];
 };
 
 export const deploymentService = {
@@ -23,6 +30,7 @@ export const deploymentService = {
     const slug = subdomainSlug(subdomain);
     const serviceName = `${slug}-service`;
     const imageName = `mini-dokploy/${slug}`;
+    const customLabels = normalizeCustomLabels(input.customLabels ?? []);
 
     const workDir = await gitService.clone(input.repoUrl, id);
     await dockerService.buildImage({
@@ -35,6 +43,7 @@ export const deploymentService = {
       imageName,
       port: input.port,
       subdomain,
+      customLabels,
     });
 
     await db.insert(deployments).values({
@@ -46,6 +55,7 @@ export const deploymentService = {
       serviceName,
       imageName,
       status: "READY",
+      customLabels: serializeLabels(customLabels),
       createdAt: new Date(),
     });
 
@@ -62,6 +72,8 @@ export const deploymentService = {
       throw new Error("Deployment not found");
     }
 
+    const customLabels = parseStoredLabels(deployment.customLabels);
+
     await dockerService.removeService(deployment.serviceName);
 
     const workDir = await gitService.clone(deployment.repoUrl, id);
@@ -75,6 +87,7 @@ export const deploymentService = {
       imageName: deployment.imageName,
       port: deployment.exposedPort,
       subdomain: deployment.subdomain,
+      customLabels,
     });
 
     await db

@@ -27,6 +27,24 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+type LabelRow = {
+  key: string;
+  value: string;
+};
+
+function parseLabelCount(raw: string | null | undefined) {
+  if (!raw) {
+    return 0;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export default function Home() {
   const utils = trpc.useUtils();
   const { data: deployments, isLoading } = trpc.deployment.list.useQuery();
@@ -52,6 +70,27 @@ export default function Home() {
   const [repoUrl, setRepoUrl] = useState("");
   const [dockerfilePath, setDockerfilePath] = useState("Dockerfile");
   const [port, setPort] = useState("3000");
+  const [customLabels, setCustomLabels] = useState<LabelRow[]>([]);
+
+  const addLabelRow = () => {
+    setCustomLabels((current) => [...current, { key: "", value: "" }]);
+  };
+
+  const updateLabelRow = (
+    index: number,
+    field: keyof LabelRow,
+    value: string,
+  ) => {
+    setCustomLabels((current) =>
+      current.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, [field]: value } : row,
+      ),
+    );
+  };
+
+  const removeLabelRow = (index: number) => {
+    setCustomLabels((current) => current.filter((_, rowIndex) => rowIndex !== index));
+  };
 
   const handleDeploy = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -60,6 +99,7 @@ export default function Home() {
       repoUrl,
       dockerfilePath,
       port: Number(port),
+      customLabels: customLabels.filter((label) => label.key.trim()),
     });
   };
 
@@ -118,6 +158,57 @@ export default function Home() {
               />
             </label>
 
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-zinc-600">
+                  Custom Docker Labels (optional)
+                </span>
+                <button
+                  className="text-sm text-zinc-700 hover:text-zinc-900"
+                  type="button"
+                  onClick={addLabelRow}
+                  disabled={isBusy}
+                >
+                  + Add label
+                </button>
+              </div>
+              <p className="text-xs text-zinc-500">
+                Merged with Traefik labels. Keys starting with{" "}
+                <code className="rounded bg-zinc-100 px-1">traefik.</code> are
+                reserved.
+              </p>
+              {customLabels.map((label, index) => (
+                <div key={index} className="flex gap-2">
+                  <input
+                    className="w-1/2 rounded-lg border border-zinc-300 px-3 py-2"
+                    placeholder="com.example.team"
+                    value={label.key}
+                    onChange={(event) =>
+                      updateLabelRow(index, "key", event.target.value)
+                    }
+                    disabled={isBusy}
+                  />
+                  <input
+                    className="w-1/2 rounded-lg border border-zinc-300 px-3 py-2"
+                    placeholder="platform"
+                    value={label.value}
+                    onChange={(event) =>
+                      updateLabelRow(index, "value", event.target.value)
+                    }
+                    disabled={isBusy}
+                  />
+                  <button
+                    className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                    type="button"
+                    onClick={() => removeLabelRow(index)}
+                    disabled={isBusy}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+
             <div>
               <button
                 className="rounded-lg bg-zinc-900 px-4 py-2 text-white disabled:opacity-50"
@@ -155,6 +246,9 @@ export default function Home() {
                 <tbody>
                   {deployments.map((deployment) => {
                     const url = deploymentUrl(deployment.subdomain);
+                    const customLabelCount = parseLabelCount(
+                      deployment.customLabels,
+                    );
 
                     return (
                       <tr
@@ -168,6 +262,12 @@ export default function Home() {
                           <p className="mt-1 text-xs text-zinc-500">
                             {formatCreatedDate(deployment.createdAt)}
                           </p>
+                          {customLabelCount > 0 && (
+                            <p className="mt-1 text-xs text-zinc-500">
+                              {customLabelCount} custom label
+                              {customLabelCount === 1 ? "" : "s"}
+                            </p>
+                          )}
                         </td>
                         <td className="py-4 pr-4 align-top">
                           <StatusBadge status={deployment.status} />

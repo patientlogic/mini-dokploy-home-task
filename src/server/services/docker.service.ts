@@ -1,5 +1,9 @@
 import path from "path";
 import { execa } from "execa";
+import {
+  labelsToDockerArgs,
+  type DockerLabel,
+} from "@/server/lib/docker-labels";
 import { subdomainSlug } from "@/server/lib/subdomain";
 
 const TRAEFIK_NETWORK = "traefik-public";
@@ -15,6 +19,7 @@ export type DeployServiceInput = {
   imageName: string;
   port: number;
   subdomain: string;
+  customLabels?: DockerLabel[];
 };
 
 async function serviceExists(serviceName: string): Promise<boolean> {
@@ -28,6 +33,30 @@ async function serviceExists(serviceName: string): Promise<boolean> {
 
 function normalizeImageName(imageName: string): string {
   return imageName.includes(":") ? imageName : `${imageName}:latest`;
+}
+
+function buildTraefikLabels(input: DeployServiceInput): DockerLabel[] {
+  const routerName = subdomainSlug(input.subdomain);
+
+  return [
+    { key: "traefik.enable", value: "true" },
+    {
+      key: `traefik.http.routers.${routerName}.rule`,
+      value: `Host(\`${input.subdomain}\`)`,
+    },
+    {
+      key: `traefik.http.routers.${routerName}.entrypoints`,
+      value: "web",
+    },
+    {
+      key: `traefik.http.routers.${routerName}.service`,
+      value: routerName,
+    },
+    {
+      key: `traefik.http.services.${routerName}.loadbalancer.server.port`,
+      value: String(input.port),
+    },
+  ];
 }
 
 export const dockerService = {
@@ -47,8 +76,11 @@ export const dockerService = {
   },
 
   async deployService(input: DeployServiceInput): Promise<void> {
-    const routerName = subdomainSlug(input.subdomain);
     const image = normalizeImageName(input.imageName);
+    const labels = [
+      ...buildTraefikLabels(input),
+      ...(input.customLabels ?? []),
+    ];
 
     await execa("docker", [
       "service",
@@ -57,16 +89,7 @@ export const dockerService = {
       input.serviceName,
       "--network",
       TRAEFIK_NETWORK,
-      "--label",
-      "traefik.enable=true",
-      "--label",
-      `traefik.http.routers.${routerName}.rule=Host(\`${input.subdomain}\`)`,
-      "--label",
-      `traefik.http.routers.${routerName}.entrypoints=web`,
-      "--label",
-      `traefik.http.routers.${routerName}.service=${routerName}`,
-      "--label",
-      `traefik.http.services.${routerName}.loadbalancer.server.port=${String(input.port)}`,
+      ...labelsToDockerArgs(labels),
       image,
     ]);
   },
