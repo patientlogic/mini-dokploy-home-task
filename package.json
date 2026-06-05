@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "tsx server.ts",
     "build": "next build --webpack",
-    "start": "next start",
+    "start": "tsx server.ts",
     "lint": "eslint",
     "migrate": "tsx src/server/db/migrate.ts",
     "test:git-clone": "tsx src/server/scripts/test-git-clone.ts",
@@ -27,6 +27,7 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "simple-git": "^3.36.0",
+    "ws": "^8.19.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -35,6 +36,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/ws": "^8.18.1",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.2.7",

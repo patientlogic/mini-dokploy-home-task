@@ -9,6 +9,7 @@ import {
   type DockerLabel,
 } from "@/server/lib/docker-labels";
 import { generateSubdomain, subdomainSlug } from "@/server/lib/subdomain";
+import { getJobLogger } from "@/server/logs/log-hub";
 import { dockerService } from "./docker.service";
 import { gitService } from "./git.service";
 
@@ -17,6 +18,7 @@ export type CreateDeploymentInput = {
   dockerfilePath: string;
   port: number;
   customLabels?: DockerLabel[];
+  jobId?: string;
 };
 
 async function getDeploymentForUser(userId: string, id: string) {
@@ -33,6 +35,10 @@ async function getDeploymentForUser(userId: string, id: string) {
 }
 
 export const deploymentService = {
+  createJob() {
+    return { jobId: nanoid() };
+  },
+
   async list(userId: string) {
     return db
       .select()
@@ -41,70 +47,103 @@ export const deploymentService = {
   },
 
   async create(userId: string, input: CreateDeploymentInput) {
-    const id = nanoid();
-    const subdomain = generateSubdomain();
-    const slug = subdomainSlug(subdomain);
-    const serviceName = `${slug}-service`;
-    const imageName = `mini-dokploy/${slug}`;
-    const customLabels = normalizeCustomLabels(input.customLabels ?? []);
+    const log = getJobLogger(input.jobId);
 
-    const workDir = await gitService.clone(input.repoUrl, id);
-    await dockerService.buildImage({
-      dockerfilePath: input.dockerfilePath,
-      imageName,
-      contextPath: workDir,
-    });
-    await dockerService.deployService({
-      serviceName,
-      imageName,
-      port: input.port,
-      subdomain,
-      customLabels,
-    });
+    try {
+      log?.info("Starting deployment", "deploy");
 
-    await db.insert(deployments).values({
-      id,
-      userId,
-      repoUrl: input.repoUrl,
-      dockerfilePath: input.dockerfilePath,
-      exposedPort: input.port,
-      subdomain,
-      serviceName,
-      imageName,
-      status: "READY",
-      customLabels: serializeLabels(customLabels),
-      createdAt: new Date(),
-    });
+      const id = nanoid();
+      const subdomain = generateSubdomain();
+      const slug = subdomainSlug(subdomain);
+      const serviceName = `${slug}-service`;
+      const imageName = `mini-dokploy/${slug}`;
+      const customLabels = normalizeCustomLabels(input.customLabels ?? []);
 
-    return { id, subdomain };
+      log?.info(`Subdomain: ${subdomain}`, "deploy");
+
+      const workDir = await gitService.clone(input.repoUrl, id, input.jobId);
+      await dockerService.buildImage({
+        dockerfilePath: input.dockerfilePath,
+        imageName,
+        contextPath: workDir,
+        jobId: input.jobId,
+      });
+      await dockerService.deployService({
+        serviceName,
+        imageName,
+        port: input.port,
+        subdomain,
+        customLabels,
+        jobId: input.jobId,
+      });
+
+      await db.insert(deployments).values({
+        id,
+        userId,
+        repoUrl: input.repoUrl,
+        dockerfilePath: input.dockerfilePath,
+        exposedPort: input.port,
+        subdomain,
+        serviceName,
+        imageName,
+        status: "READY",
+        customLabels: serializeLabels(customLabels),
+        createdAt: new Date(),
+      });
+
+      log?.info(`Deployment ready at http://${subdomain}`, "deploy");
+
+      return { id, subdomain };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log?.error(message, "deploy");
+      throw error;
+    }
   },
 
-  async redeploy(userId: string, id: string) {
-    const deployment = await getDeploymentForUser(userId, id);
-    const customLabels = parseStoredLabels(deployment.customLabels);
+  async redeploy(userId: string, id: string, jobId?: string) {
+    const log = getJobLogger(jobId);
 
-    await dockerService.removeService(deployment.serviceName);
+    try {
+      log?.info(`Starting redeploy for ${id}`, "deploy");
 
-    const workDir = await gitService.clone(deployment.repoUrl, id);
-    await dockerService.buildImage({
-      dockerfilePath: deployment.dockerfilePath,
-      imageName: deployment.imageName,
-      contextPath: workDir,
-    });
-    await dockerService.deployService({
-      serviceName: deployment.serviceName,
-      imageName: deployment.imageName,
-      port: deployment.exposedPort,
-      subdomain: deployment.subdomain,
-      customLabels,
-    });
+      const deployment = await getDeploymentForUser(userId, id);
+      const customLabels = parseStoredLabels(deployment.customLabels);
 
-    await db
-      .update(deployments)
-      .set({ status: "READY" })
-      .where(eq(deployments.id, id));
+      await dockerService.removeService(deployment.serviceName, jobId);
 
-    return { ok: true as const, subdomain: deployment.subdomain };
+      const workDir = await gitService.clone(deployment.repoUrl, id, jobId);
+      await dockerService.buildImage({
+        dockerfilePath: deployment.dockerfilePath,
+        imageName: deployment.imageName,
+        contextPath: workDir,
+        jobId,
+      });
+      await dockerService.deployService({
+        serviceName: deployment.serviceName,
+        imageName: deployment.imageName,
+        port: deployment.exposedPort,
+        subdomain: deployment.subdomain,
+        customLabels,
+        jobId,
+      });
+
+      await db
+        .update(deployments)
+        .set({ status: "READY" })
+        .where(eq(deployments.id, id));
+
+      log?.info(
+        `Redeploy complete at http://${deployment.subdomain}`,
+        "deploy",
+      );
+
+      return { ok: true as const, subdomain: deployment.subdomain };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log?.error(message, "deploy");
+      throw error;
+    }
   },
 
   async delete(userId: string, id: string) {

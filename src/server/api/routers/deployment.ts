@@ -12,9 +12,14 @@ const createDeploymentInput = z.object({
   dockerfilePath: z.string().min(1),
   port: z.number().int().positive(),
   customLabels: z.array(dockerLabelInput).optional(),
+  jobId: z.string().min(1).optional(),
 });
 
 export const deploymentRouter = router({
+  createJob: protectedProcedure.mutation(() => {
+    return deploymentService.createJob();
+  }),
+
   list: protectedProcedure.query(({ ctx }) => {
     return deploymentService.list(ctx.user.id);
   }),
@@ -27,13 +32,14 @@ export const deploymentRouter = router({
         dockerfilePath: input.dockerfilePath,
         port: input.port,
         customLabels: input.customLabels,
+        jobId: input.jobId,
       });
     }),
 
   redeploy: protectedProcedure
-    .input(z.object({ id: z.string() }))
+    .input(z.object({ id: z.string(), jobId: z.string().min(1).optional() }))
     .mutation(({ ctx, input }) => {
-      return deploymentService.redeploy(ctx.user.id, input.id);
+      return deploymentService.redeploy(ctx.user.id, input.id, input.jobId);
     }),
 
   delete: protectedProcedure

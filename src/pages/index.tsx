@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
+import { DeploymentLogPanel } from "@/components/DeploymentLogPanel";
 import { authClient } from "@/utils/auth-client";
 import { trpc } from "@/utils/trpc";
 
@@ -55,6 +56,8 @@ export default function Home() {
     enabled: !!session?.user,
   });
 
+  const createJob = trpc.deployment.createJob.useMutation();
+
   const createDeployment = trpc.deployment.create.useMutation({
     onSuccess: () => {
       void utils.deployment.list.invalidate();
@@ -77,6 +80,8 @@ export default function Home() {
   const [dockerfilePath, setDockerfilePath] = useState("Dockerfile");
   const [port, setPort] = useState("3000");
   const [customLabels, setCustomLabels] = useState<LabelRow[]>([]);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [logTitle, setLogTitle] = useState("Build / deploy logs");
 
   const addLabelRow = () => {
     setCustomLabels((current) => [...current, { key: "", value: "" }]);
@@ -98,18 +103,32 @@ export default function Home() {
     setCustomLabels((current) => current.filter((_, rowIndex) => rowIndex !== index));
   };
 
-  const handleDeploy = (event: FormEvent<HTMLFormElement>) => {
+  const handleDeploy = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    const { jobId } = await createJob.mutateAsync();
+    setLogTitle("New deployment logs");
+    setActiveJobId(jobId);
 
     createDeployment.mutate({
       repoUrl,
       dockerfilePath,
       port: Number(port),
       customLabels: customLabels.filter((label) => label.key.trim()),
+      jobId,
     });
   };
 
+  const handleRedeploy = async (id: string) => {
+    const { jobId } = await createJob.mutateAsync();
+    setLogTitle("Redeploy logs");
+    setActiveJobId(jobId);
+
+    redeployDeployment.mutate({ id, jobId });
+  };
+
   const isBusy =
+    createJob.isPending ||
     createDeployment.isPending ||
     redeployDeployment.isPending ||
     deleteDeployment.isPending;
@@ -264,6 +283,10 @@ export default function Home() {
           )}
         </section>
 
+        {activeJobId && (
+          <DeploymentLogPanel jobId={activeJobId} title={logTitle} />
+        )}
+
         <section className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-medium">Deployments</h2>
 
@@ -327,9 +350,7 @@ export default function Home() {
                             <button
                               className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm disabled:opacity-50"
                               disabled={isBusy}
-                              onClick={() =>
-                                redeployDeployment.mutate({ id: deployment.id })
-                              }
+                              onClick={() => void handleRedeploy(deployment.id)}
                             >
                               Redeploy
                             </button>
