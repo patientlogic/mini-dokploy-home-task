@@ -23,16 +23,6 @@ export const deploymentService = {
     const slug = subdomainSlug(subdomain);
     const serviceName = `${slug}-service`;
     const imageName = `mini-dokploy/${slug}`;
-    await db.insert(deployments).values({
-      id,
-      repoUrl: input.repoUrl,
-      dockerfilePath: input.dockerfilePath,
-      exposedPort: input.port,
-      subdomain,
-      serviceName,
-      imageName,
-      status: "pending",
-    });
 
     const workDir = await gitService.clone(input.repoUrl, id);
     await dockerService.buildImage({
@@ -47,10 +37,16 @@ export const deploymentService = {
       subdomain,
     });
 
-    await db
-      .update(deployments)
-      .set({ status: "running" })
-      .where(eq(deployments.id, id));
+    await db.insert(deployments).values({
+      id,
+      repoUrl: input.repoUrl,
+      dockerfilePath: input.dockerfilePath,
+      exposedPort: input.port,
+      subdomain,
+      serviceName,
+      imageName,
+      status: "READY",
+    });
 
     return { id, subdomain };
   },
@@ -80,7 +76,7 @@ export const deploymentService = {
 
     await db
       .update(deployments)
-      .set({ status: "running" })
+      .set({ status: "READY" })
       .where(eq(deployments.id, id));
 
     return { ok: true as const };
