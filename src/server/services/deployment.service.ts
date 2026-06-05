@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db/db";
 import { deployments } from "@/server/db/schema";
@@ -19,12 +19,28 @@ export type CreateDeploymentInput = {
   customLabels?: DockerLabel[];
 };
 
+async function getDeploymentForUser(userId: string, id: string) {
+  const [deployment] = await db
+    .select()
+    .from(deployments)
+    .where(and(eq(deployments.id, id), eq(deployments.userId, userId)));
+
+  if (!deployment) {
+    throw new Error("Deployment not found");
+  }
+
+  return deployment;
+}
+
 export const deploymentService = {
-  async list() {
-    return db.select().from(deployments);
+  async list(userId: string) {
+    return db
+      .select()
+      .from(deployments)
+      .where(eq(deployments.userId, userId));
   },
 
-  async create(input: CreateDeploymentInput) {
+  async create(userId: string, input: CreateDeploymentInput) {
     const id = nanoid();
     const subdomain = generateSubdomain();
     const slug = subdomainSlug(subdomain);
@@ -48,6 +64,7 @@ export const deploymentService = {
 
     await db.insert(deployments).values({
       id,
+      userId,
       repoUrl: input.repoUrl,
       dockerfilePath: input.dockerfilePath,
       exposedPort: input.port,
@@ -62,16 +79,8 @@ export const deploymentService = {
     return { id, subdomain };
   },
 
-  async redeploy(id: string) {
-    const [deployment] = await db
-      .select()
-      .from(deployments)
-      .where(eq(deployments.id, id));
-
-    if (!deployment) {
-      throw new Error("Deployment not found");
-    }
-
+  async redeploy(userId: string, id: string) {
+    const deployment = await getDeploymentForUser(userId, id);
     const customLabels = parseStoredLabels(deployment.customLabels);
 
     await dockerService.removeService(deployment.serviceName);
@@ -98,15 +107,8 @@ export const deploymentService = {
     return { ok: true as const, subdomain: deployment.subdomain };
   },
 
-  async delete(id: string) {
-    const [deployment] = await db
-      .select()
-      .from(deployments)
-      .where(eq(deployments.id, id));
-
-    if (!deployment) {
-      throw new Error("Deployment not found");
-    }
+  async delete(userId: string, id: string) {
+    const deployment = await getDeploymentForUser(userId, id);
 
     await dockerService.removeService(deployment.serviceName);
     await db.delete(deployments).where(eq(deployments.id, id));

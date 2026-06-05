@@ -61,6 +61,7 @@ drizzle/                SQL migrations
 scripts/                integration test scripts
 Dockerfile              production image (standalone Next.js)
 docker-compose.yml      Traefik + mini-dokploy
+.env.example            Better Auth environment variables
 ```
 
 Business logic lives in `src/server/services/`. tRPC handlers validate input and delegate — they do not call Docker or Git directly.
@@ -70,6 +71,14 @@ Business logic lives in `src/server/services/`. tRPC handlers validate input and
 - Node.js 22+
 - Docker Desktop (or Docker Engine) with **Swarm** enabled
 - Git
+
+Copy environment variables before starting the app:
+
+```bash
+cp .env.example .env.local
+```
+
+Set `BETTER_AUTH_SECRET` to a long random string.
 
 ## Quick start (local dev)
 
@@ -93,7 +102,11 @@ npm run migrate
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000), create an account, then deploy apps. Each user only sees their own deployments.
+
+## Authentication
+
+Better Auth provides email/password sign-up and sign-in at `/login`. Deployment APIs require a valid session cookie; tRPC returns `UNAUTHORIZED` without one.
 
 ## Run with Docker
 
@@ -138,7 +151,6 @@ This project prioritizes simplicity and learning over production hardening.
 ## Future work
 
 - **Deployment logs** — stream build output and container logs in the UI
-- **Auth** — protect the dashboard (API keys, OAuth, or basic auth)
 - **Rollback** — keep image history and redeploy a previous digest
 - **Registry support** — push images to GHCR/Docker Hub and pull on worker nodes
 - **Async job queue** — decouple API responses from long-running builds

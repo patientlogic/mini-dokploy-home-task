@@ -1,7 +1,14 @@
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { user } from "./auth-schema";
+
+export * from "./auth-schema";
 
 export const deployments = sqliteTable("deployments", {
   id: text("id").primaryKey(),
+
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id),
 
   repoUrl: text("repo_url").notNull(),
 

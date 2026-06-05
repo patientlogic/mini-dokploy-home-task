@@ -27,6 +27,9 @@ services:
       - "3000:3000"
     environment:
       DATA_DIR: /app/data
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-change-me-in-production}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - mini-dokploy-data:/app/data

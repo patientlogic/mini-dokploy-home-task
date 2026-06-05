@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { deploymentService } from "@/server/services/deployment.service";
-import { publicProcedure, router } from "../trpc";
+import { protectedProcedure, router } from "../trpc";
 
 const dockerLabelInput = z.object({
   key: z.string().min(1),
@@ -15,14 +15,14 @@ const createDeploymentInput = z.object({
 });
 
 export const deploymentRouter = router({
-  list: publicProcedure.query(() => {
-    return deploymentService.list();
+  list: protectedProcedure.query(({ ctx }) => {
+    return deploymentService.list(ctx.user.id);
   }),
 
-  create: publicProcedure
+  create: protectedProcedure
     .input(createDeploymentInput)
-    .mutation(({ input }) => {
-      return deploymentService.create({
+    .mutation(({ ctx, input }) => {
+      return deploymentService.create(ctx.user.id, {
         repoUrl: input.repoUrl,
         dockerfilePath: input.dockerfilePath,
         port: input.port,
@@ -30,15 +30,15 @@ export const deploymentRouter = router({
       });
     }),
 
-  redeploy: publicProcedure
+  redeploy: protectedProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ input }) => {
-      return deploymentService.redeploy(input.id);
+    .mutation(({ ctx, input }) => {
+      return deploymentService.redeploy(ctx.user.id, input.id);
     }),
 
-  delete: publicProcedure
+  delete: protectedProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ input }) => {
-      return deploymentService.delete(input.id);
+    .mutation(({ ctx, input }) => {
+      return deploymentService.delete(ctx.user.id, input.id);
     }),
 });
