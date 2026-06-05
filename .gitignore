@@ -22,6 +22,7 @@
 
 # misc
 .DS_Store
+/workspace
 *.pem
 
 # debug

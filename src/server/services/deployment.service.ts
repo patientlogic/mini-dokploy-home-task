@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import path from "path";
 import { db } from "@/server/db/db";
 import { deployments } from "@/server/db/schema";
 import { dockerService } from "./docker.service";
@@ -28,8 +27,6 @@ export const deploymentService = {
     const subdomain = deriveSubdomain(input.repoUrl);
     const serviceName = `${subdomain}-service`;
     const imageName = `mini-dokploy/${subdomain}`;
-    const workDir = path.join(process.cwd(), ".deployments", id);
-
     await db.insert(deployments).values({
       id,
       repoUrl: input.repoUrl,
@@ -41,7 +38,7 @@ export const deploymentService = {
       status: "pending",
     });
 
-    await gitService.clone(input.repoUrl, workDir);
+    const workDir = await gitService.clone(input.repoUrl, id);
     await dockerService.buildImage({
       dockerfilePath: input.dockerfilePath,
       imageName,
@@ -67,9 +64,7 @@ export const deploymentService = {
       throw new Error("Deployment not found");
     }
 
-    const workDir = path.join(process.cwd(), ".deployments", id);
-
-    await gitService.clone(deployment.repoUrl, workDir);
+    const workDir = await gitService.clone(deployment.repoUrl, id);
     await dockerService.buildImage({
       dockerfilePath: deployment.dockerfilePath,
       imageName: deployment.imageName,
