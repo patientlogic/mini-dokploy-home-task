@@ -47,7 +47,12 @@ export const deploymentService = {
       subdomain,
     });
 
-    return { id };
+    await db
+      .update(deployments)
+      .set({ status: "running" })
+      .where(eq(deployments.id, id));
+
+    return { id, subdomain };
   },
 
   async redeploy(id: string) {
@@ -73,6 +78,11 @@ export const deploymentService = {
       subdomain: deployment.subdomain,
     });
 
+    await db
+      .update(deployments)
+      .set({ status: "running" })
+      .where(eq(deployments.id, id));
+
     return { ok: true as const };
   },
 
@@ -87,6 +97,8 @@ export const deploymentService = {
     }
 
     await dockerService.removeService(deployment.serviceName);
+
+    await db.delete(deployments).where(eq(deployments.id, id));
 
     return { ok: true as const };
   },
