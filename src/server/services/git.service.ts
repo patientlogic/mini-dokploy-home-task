@@ -1,16 +1,14 @@
 import fs from "fs/promises";
-import path from "path";
 import simpleGit from "simple-git";
-
-const WORKSPACE_DIR = "workspace";
+import { WORKSPACE_DIR } from "@/server/lib/paths";
 
 export class GitService {
   getDeploymentPath(deploymentId: string): string {
-    return path.join(process.cwd(), WORKSPACE_DIR, deploymentId);
+    return `${WORKSPACE_DIR}/${deploymentId}`;
   }
 
   async ensureWorkspace(): Promise<void> {
-    await fs.mkdir(path.join(process.cwd(), WORKSPACE_DIR), { recursive: true });
+    await fs.mkdir(WORKSPACE_DIR, { recursive: true });
   }
 
   async clone(repoUrl: string, deploymentId: string): Promise<string> {

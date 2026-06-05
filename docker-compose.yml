@@ -14,7 +14,6 @@ services:
       - "--entrypoints.web.address=:80"
       - "--api.dashboard=true"
       - "--api.insecure=true"
-      - "--entrypoints.web.address=:80"
 
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -22,6 +21,20 @@ services:
     networks:
       - traefik-public
 
+  mini-dokploy:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATA_DIR: /app/data
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - mini-dokploy-data:/app/data
+    restart: unless-stopped
+
 networks:
   traefik-public:
     external: true
+
+volumes:
+  mini-dokploy-data:

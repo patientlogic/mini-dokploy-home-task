@@ -1,0 +1,25 @@
+# dependencies
+node_modules
+npm-debug.log*
+
+# next.js
+.next
+out
+
+# data & clones
+data
+workspace
+
+# git
+.git
+.gitignore
+
+# env
+.env*
+
+# misc
+README.md
+*.md
+.DS_Store
+coverage
+.vercel
