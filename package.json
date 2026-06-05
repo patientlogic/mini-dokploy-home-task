@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "migrate": "tsx src/server/db/migrate.ts",
-    "test:git-clone": "tsx src/server/scripts/test-git-clone.ts"
+    "test:git-clone": "tsx src/server/scripts/test-git-clone.ts",
+    "test:docker-build": "node scripts/test-docker-build.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.0",

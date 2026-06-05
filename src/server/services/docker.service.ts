@@ -1,3 +1,6 @@
+import path from "path";
+import { execa } from "execa";
+
 export type BuildImageInput = {
   dockerfilePath: string;
   imageName: string;
@@ -13,8 +16,18 @@ export type DeployServiceInput = {
 
 export const dockerService = {
   async buildImage(input: BuildImageInput): Promise<void> {
-    void input;
-    // Stub: will build the Docker image from the cloned repo.
+    const dockerfile = path.isAbsolute(input.dockerfilePath)
+      ? input.dockerfilePath
+      : path.join(input.contextPath, input.dockerfilePath);
+
+    await execa("docker", [
+      "build",
+      "-t",
+      input.imageName,
+      "-f",
+      dockerfile,
+      input.contextPath,
+    ]);
   },
 
   async deployService(input: DeployServiceInput): Promise<void> {
