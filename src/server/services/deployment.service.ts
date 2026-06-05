@@ -61,6 +61,8 @@ export const deploymentService = {
       throw new Error("Deployment not found");
     }
 
+    await dockerService.removeService(deployment.serviceName);
+
     const workDir = await gitService.clone(deployment.repoUrl, id);
     await dockerService.buildImage({
       dockerfilePath: deployment.dockerfilePath,
@@ -79,7 +81,7 @@ export const deploymentService = {
       .set({ status: "READY" })
       .where(eq(deployments.id, id));
 
-    return { ok: true as const };
+    return { ok: true as const, subdomain: deployment.subdomain };
   },
 
   async remove(id: string) {

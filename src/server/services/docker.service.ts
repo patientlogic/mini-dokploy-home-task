@@ -50,10 +50,6 @@ export const dockerService = {
     const routerName = subdomainSlug(input.subdomain);
     const image = normalizeImageName(input.imageName);
 
-    if (await serviceExists(input.serviceName)) {
-      await execa("docker", ["service", "rm", "-f", input.serviceName]);
-    }
-
     await execa("docker", [
       "service",
       "create",
