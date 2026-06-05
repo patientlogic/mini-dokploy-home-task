@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db/db";
 import { deployments } from "@/server/db/schema";
+import { generateSubdomain, subdomainSlug } from "@/server/lib/subdomain";
 import { dockerService } from "./docker.service";
 import { gitService } from "./git.service";
 
@@ -11,12 +12,6 @@ export type CreateDeploymentInput = {
   port: number;
 };
 
-function deriveSubdomain(repoUrl: string): string {
-  const pathname = new URL(repoUrl).pathname.replace(/\/$/, "");
-  const repoName = pathname.split("/").pop() ?? "app";
-  return repoName.replace(/\.git$/, "");
-}
-
 export const deploymentService = {
   async list() {
     return db.select().from(deployments);
@@ -24,9 +19,10 @@ export const deploymentService = {
 
   async create(input: CreateDeploymentInput) {
     const id = nanoid();
-    const subdomain = deriveSubdomain(input.repoUrl);
-    const serviceName = `${subdomain}-service`;
-    const imageName = `mini-dokploy/${subdomain}`;
+    const subdomain = generateSubdomain();
+    const slug = subdomainSlug(subdomain);
+    const serviceName = `${slug}-service`;
+    const imageName = `mini-dokploy/${slug}`;
     await db.insert(deployments).values({
       id,
       repoUrl: input.repoUrl,
