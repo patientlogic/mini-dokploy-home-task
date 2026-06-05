@@ -1,50 +1,37 @@
-import { nanoid } from "nanoid";
 import { z } from "zod";
-import { deployments } from "@/server/db/schema";
+import { deploymentService } from "@/server/services/deployment.service";
 import { publicProcedure, router } from "../trpc";
 
 const createDeploymentInput = z.object({
   repoUrl: z.string().url(),
   dockerfilePath: z.string().min(1),
-  exposedPort: z.number().int().positive(),
-  subdomain: z.string().min(1),
+  port: z.number().int().positive(),
 });
 
 export const deploymentRouter = router({
-  list: publicProcedure.query(({ ctx }) => {
-    return ctx.db.select().from(deployments);
+  list: publicProcedure.query(() => {
+    return deploymentService.list();
   }),
 
   create: publicProcedure
     .input(createDeploymentInput)
-    .mutation(async ({ ctx, input }) => {
-      const id = nanoid();
-      const serviceName = `${input.subdomain}-service`;
-      const imageName = `mini-dokploy/${input.subdomain}`;
-
-      await ctx.db.insert(deployments).values({
-        id,
+    .mutation(({ input }) => {
+      return deploymentService.create({
         repoUrl: input.repoUrl,
         dockerfilePath: input.dockerfilePath,
-        exposedPort: input.exposedPort,
-        subdomain: input.subdomain,
-        serviceName,
-        imageName,
-        status: "pending",
+        port: input.port,
       });
-
-      return { id };
     }),
 
   redeploy: publicProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(() => {
-      return { ok: true as const };
+    .mutation(({ input }) => {
+      return deploymentService.redeploy(input.id);
     }),
 
   remove: publicProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(() => {
-      return { ok: true as const };
+    .mutation(({ input }) => {
+      return deploymentService.remove(input.id);
     }),
 });
