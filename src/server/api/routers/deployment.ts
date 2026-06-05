@@ -29,9 +29,9 @@ export const deploymentRouter = router({
       return deploymentService.redeploy(input.id);
     }),
 
-  remove: publicProcedure
+  delete: publicProcedure
     .input(z.object({ id: z.string() }))
     .mutation(({ input }) => {
-      return deploymentService.remove(input.id);
+      return deploymentService.delete(input.id);
     }),
 });

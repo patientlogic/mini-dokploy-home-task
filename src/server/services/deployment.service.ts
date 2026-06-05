@@ -84,7 +84,7 @@ export const deploymentService = {
     return { ok: true as const, subdomain: deployment.subdomain };
   },
 
-  async remove(id: string) {
+  async delete(id: string) {
     const [deployment] = await db
       .select()
       .from(deployments)
@@ -95,7 +95,6 @@ export const deploymentService = {
     }
 
     await dockerService.removeService(deployment.serviceName);
-
     await db.delete(deployments).where(eq(deployments.id, id));
 
     return { ok: true as const };
